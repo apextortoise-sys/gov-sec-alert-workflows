@@ -1,5 +1,5 @@
 {
-  "name": "SEC EDGAR Material 8-K & Restatement Alerts to Discord",
+  "name": "SEC EDGAR Material 8-K & Restatement Triage to Discord",
   "nodes": [
     {
       "parameters": {
@@ -12,23 +12,24 @@
           ]
         }
       },
-      "id": "schedule-sec",
+      "id": "4e13c1e2-99c8-48df-8e66-4ecbf2b5ab2b",
       "name": "Every 4 Hours Trigger",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [240, 300]
+      "position": [
+        -352,
+        -272
+      ]
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.apify.com/v2/acts/epsilon_knot~sec-edgar-event-changelog/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "Authorization",
-              "value": "Bearer YOUR_APIFY_API_TOKEN"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -38,13 +39,135 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"tickersOrCiks\": \"NVDA, MSFT, AAPL, AMD, PLTR\",\n  \"forms\": \"8-K|8-K/A|10-K/A|10-Q/A\",\n  \"filedSince\": \"{{ $now.minus(1, 'days').toFormat('yyyy-MM-dd') }}\",\n  \"onlyMaterial8K\": true,\n  \"maxResults\": 25\n}",
-        "options": {}
+        "options": {
+          "timeout": 300000
+        }
       },
-      "id": "apify-sec",
+      "id": "f18dd756-ba02-4f2b-80f0-35e0d3953fa6",
       "name": "Fetch SEC EDGAR 8-K Deltas",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [480, 300]
+      "position": [
+        -112,
+        -272
+      ],
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "3yKVbNY1DWIC2iFN",
+          "name": "Apify API Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-sec-amendment",
+              "leftValue": "={{ $json.is_amendment }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-sec-has-delta",
+              "leftValue": "={{ $json.latest_revision_delta }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "57dce1c6-8cd4-421d-b95c-f82b4cf3c4cd",
+      "name": "Keep Material Filings & Amendments",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        160,
+        -272
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-urgent-amendment",
+              "leftValue": "={{ $json.is_amendment }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-urgent-402",
+              "leftValue": "={{ $json.latest_revision_delta }}",
+              "rightValue": "4.02",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            },
+            {
+              "id": "cond-urgent-105",
+              "leftValue": "={{ $json.latest_revision_delta }}",
+              "rightValue": "1.05",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            },
+            {
+              "id": "cond-urgent-103",
+              "leftValue": "={{ $json.latest_revision_delta }}",
+              "rightValue": "1.03",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            },
+            {
+              "id": "cond-urgent-401",
+              "leftValue": "={{ $json.latest_revision_delta }}",
+              "rightValue": "4.01",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "a44bbf34-305b-489f-899a-1b104e14ba3b",
+      "name": "High-Severity or Amendment?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        416,
+        -272
+      ]
     },
     {
       "parameters": {
@@ -52,16 +175,102 @@
         "url": "https://discord.com/api/webhooks/YOUR/DISCORD_WEBHOOK",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"content\": \"**SEC {{ $json.form }} Alert — {{ $json.ticker }}** ({{ $json.filing_date }})\\n**Amendment:** {{ $json.is_amendment }} | **Revisions:** {{ $json.revision_count }}\\n**Decoded Items:** {{ ($json.decoded_items || []).join('; ') }}\"\n}",
+        "jsonBody": "={\n  \"content\": \"🚨 **HIGH-SEVERITY SEC FILING / AMENDMENT: {{ $json.ticker }} ({{ $json.company_name }})**\\n**Form:** {{ $json.form }} | **Filed:** {{ $json.latest_filed_date }} | **Revisions:** {{ $json.revision_count }}\\n**Details:** {{ $json.latest_revision_delta || $json.primary_doc_description }}\\n**Filing:** {{ $json.filing_url }}\"\n}",
         "options": {}
       },
-      "id": "discord-sec",
-      "name": "Send Discord Alert",
+      "id": "68276533-4d97-4125-99bd-28aa93b99d81",
+      "name": "Send Urgent Discord Alert",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [740, 300]
+      "position": [
+        720,
+        -384
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/YOUR/DISCORD_WEBHOOK",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"content\": \"**SEC {{ $json.form }} Alert: {{ $json.ticker }} ({{ $json.company_name }})**\\n**Filed:** {{ $json.latest_filed_date }} | **Report Date:** {{ $json.report_date }}\\n**Decoded Items:** {{ $json.latest_revision_delta || $json.primary_doc_description }}\\n**Filing:** {{ $json.filing_url }}\"\n}",
+        "options": {}
+      },
+      "id": "56f6e91c-33d0-4617-b5fd-af551635488f",
+      "name": "Send Standard Discord Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## SEC EDGAR 8-K & Restatement Triage → Discord (No SEC API Key)\nPolls SEC EDGAR every 4 hours for your ticker watchlist, decodes numeric 8-K Item codes into plain English, and routes **`/A` amendments & high-severity events** (4.02 Restatements, 1.05 Cyber Incidents, 1.03 Bankruptcy, 4.01 Auditor Changes) to an urgent Discord alert.\n\n### 2-Minute Setup\n1. **Apify Token:** Open `Fetch SEC EDGAR 8-K Deltas` → under **Bearer Auth**, create a credential with your Apify API token (works on Apify's free tier; no SEC API key needed).\n2. **Watchlist:** Edit `tickersOrCiks` in the JSON body (e.g., `\"NVDA, MSFT, AAPL, AMD, PLTR\"`).\n3. **Discord Webhook:** Paste your Discord channel webhook URL into both `Send Urgent Discord Alert` and `Send Standard Discord Alert` (or route them to separate channels).\n4. **Activate** the workflow.\n\nPowered by `epsilon_knot/sec-edgar-event-changelog` on Apify.",
+        "height": 340,
+        "width": 1240,
+        "color": 4
+      },
+      "id": "f9b58acd-f643-47b4-992c-eac9b09d870b",
+      "name": "Sticky Note - Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -368,
+        -832
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Schedule & Fetch\nRuns every 4 hours and calls `sec-edgar-event-changelog` for the last 24 hours. Timeout is set to 5 minutes (`300000` ms) for larger watchlists.",
+        "height": 140,
+        "width": 380,
+        "color": 5
+      },
+      "id": "d50b113c-b2a4-4469-b4b2-f14de2099d92",
+      "name": "Sticky Note - Fetch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -368,
+        -464
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Noise Filter & Severity Triage\nDrops empty records, then checks if a filing is an `/A` amendment or contains critical 8-K Items (`4.02`, `1.05`, `1.03`, `4.01`).",
+        "height": 140,
+        "width": 440,
+        "color": 6
+      },
+      "id": "15d05ead-97cd-405e-9f29-23ec28b72bc1",
+      "name": "Sticky Note - Triage",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        96,
+        -464
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Priority Discord Alerts\n**Top (True):** Flags restatements, cyber incidents, and `/A` amendments with `🚨`.\n**Bottom (False):** Sends standard material 8-K notices with clickable EDGAR links.",
+        "height": 140,
+        "width": 320,
+        "color": 3
+      },
+      "id": "4c87e5c0-9fd7-4bd0-abe8-537d2127d6c1",
+      "name": "Sticky Note - Alerts",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        592,
+        -576
+      ]
     }
   ],
+  "pinData": {},
   "connections": {
     "Every 4 Hours Trigger": {
       "main": [
@@ -78,7 +287,36 @@
       "main": [
         [
           {
-            "node": "Send Discord Alert",
+            "node": "Keep Material Filings & Amendments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Material Filings & Amendments": {
+      "main": [
+        [
+          {
+            "node": "High-Severity or Amendment?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High-Severity or Amendment?": {
+      "main": [
+        [
+          {
+            "node": "Send Urgent Discord Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Standard Discord Alert",
             "type": "main",
             "index": 0
           }
@@ -87,5 +325,15 @@
     }
   },
   "active": false,
-  "settings": {}
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "928654ba-43a0-4068-841a-dec582e16217",
+  "meta": {
+    "instanceId": "1a3a9358cd64c495e34b411c30d3cb162616535d6b6318ed79683151e6e93b88"
+  },
+  "nodeGroups": [],
+  "id": "vpAulErzvBPQsGsK",
+  "tags": []
 }

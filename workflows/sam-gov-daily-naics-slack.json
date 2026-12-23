@@ -1,34 +1,34 @@
 {
-  "name": "Daily SAM.gov NAICS Changelog to Slack",
+  "name": "Daily SAM.gov NAICS Changelog & Deadline Triage to Slack",
   "nodes": [
     {
       "parameters": {
         "rule": {
           "interval": [
             {
-              "field": "days",
               "triggerAtHour": 8
             }
           ]
         }
       },
-      "id": "schedule-sam",
+      "id": "9deae7d5-5313-4f9a-beb8-d7dc4df345fc",
       "name": "Daily 8 AM Trigger",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [240, 300]
+      "position": [
+        -512,
+        176
+      ]
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.apify.com/v2/acts/epsilon_knot~sam-gov-deduped-changelog/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "Authorization",
-              "value": "Bearer YOUR_APIFY_API_TOKEN"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -38,13 +38,108 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"naicsPrefix\": \"5415\",\n  \"postedSince\": \"{{ $now.minus(1, 'days').toFormat('yyyy-MM-dd') }}\",\n  \"includeFullDescription\": false,\n  \"maxResults\": 25\n}",
-        "options": {}
+        "options": {
+          "timeout": 300000
+        }
       },
-      "id": "apify-sam",
+      "id": "c52a5cb8-be07-47fb-939f-a10a930bdf1e",
       "name": "Fetch SAM.gov Deduplicated Deltas",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [480, 300]
+      "position": [
+        -272,
+        176
+      ],
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "3yKVbNY1DWIC2iFN",
+          "name": "Apify API Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-new-notice",
+              "leftValue": "={{ $json.is_new_notice }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-deadline-shifted",
+              "leftValue": "={{ $json.deadline_shifted }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-has-delta",
+              "leftValue": "={{ $json.delta_length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "e473cf28-72e5-4e8c-971a-c82cd485bdec",
+      "name": "Keep New or Amended Only",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-urgent-deadline",
+              "leftValue": "={{ $json.deadline_shifted }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "739df87d-d7e7-40c8-b418-e6c12d2ff198",
+      "name": "Deadline Shifted?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        256,
+        176
+      ]
     },
     {
       "parameters": {
@@ -52,16 +147,102 @@
         "url": "https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"text\": \"*New/Amended SAM.gov Solicitation* ({{ $json.naics_code }})\\n*Dept:* {{ $json.department }}\\n*Type:* {{ $json.notice_type }} | *Deadline Shifted:* {{ $json.deadline_shifted }}\\n*Due:* {{ $json.original_deadline }}\\n*Delta:* {{ $json.latest_revision_delta || 'Initial posting' }}\\n*Contact:* {{ $json.contact_email || 'N/A' }}\"\n}",
+        "jsonBody": "={\n  \"text\": \"🚨 *DEADLINE SHIFTED: {{ $json.title }}* ({{ $json.naics_code }})\\n*Dept:* {{ $json.department }}\\n*Previous Due:* {{ $json.previous_deadline || $json.original_deadline || 'N/A' }} → *New Due:* {{ $json.response_deadline || 'N/A' }}\\n*Amendment Delta:* {{ $json.latest_revision_delta || 'Deadline updated' }}\\n*Contact:* {{ $json.contact_email || 'N/A' }}\\n*Link:* {{ $json.sam_url }}\"\n}",
         "options": {}
       },
-      "id": "slack-sam",
-      "name": "Send Slack Alert",
+      "id": "d12e6daa-2700-4d3a-8a3d-ac12fddb94eb",
+      "name": "Send Urgent Deadline Alert",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [740, 300]
+      "position": [
+        560,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": \"*New/Amended SAM.gov Solicitation: {{ $json.title }}* ({{ $json.naics_code }})\\n*Dept:* {{ $json.department }}\\n*Type:* {{ $json.notice_type }} | *Revisions:* {{ $json.revision_count }}\\n*Due:* {{ $json.response_deadline || 'N/A' }}\\n*Delta:* {{ $json.latest_revision_delta || 'Initial posting' }}\\n*Contact:* {{ $json.contact_email || 'N/A' }}\\n*Link:* {{ $json.sam_url }}\"\n}",
+        "options": {}
+      },
+      "id": "d75277ae-db2f-4d7e-ab4a-3c2226119ef2",
+      "name": "Send Standard Solicitation Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Daily SAM.gov NAICS Changelog & Deadline Triage → Slack (No SAM API Key)\nAutomatically tracks federal contract solicitations every morning at 8 AM, filters out unchanged noise, and routes **shifted deadlines** into an urgent Slack alert.\n\n### 2-Minute Setup\n1. **Apify Token:** Open `Fetch SAM.gov Deduplicated Deltas` → under **Bearer Auth**, create a credential with your Apify API token (works on Apify's free tier; no SAM.gov API key needed).\n2. **NAICS Filter:** Edit `naicsPrefix` in the JSON body (e.g., `\"5415\"` for IT, `\"541512\"` for Computer Systems Design).\n3. **Slack Webhook:** Paste your Slack incoming webhook URL into both `Send Urgent Deadline Alert` and `Send Standard Solicitation Alert` (or route them to separate channels).\n4. **Activate** the workflow.\n\nPowered by `epsilon_knot/sam-gov-deduped-changelog` on Apify.",
+        "height": 340,
+        "width": 1240,
+        "color": 4
+      },
+      "id": "f8675dd7-c425-4095-a95c-7d1697e0ef1f",
+      "name": "Sticky Note - Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -528,
+        -384
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Schedule & Fetch\nRuns daily at 8 AM and calls `sam-gov-deduped-changelog` for the last 24 hours. Timeout is set to 5 minutes (`300000` ms) for larger NAICS pulls.",
+        "height": 140,
+        "width": 380,
+        "color": 5
+      },
+      "id": "f5322d09-5d46-441e-9ee4-7587fcfb9f33",
+      "name": "Sticky Note - Fetch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -528,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Noise Filter & Triage\nDrops unchanged records, keeping only new postings, text amendments (`delta_length > 0`), or shifted deadlines. Then splits urgent deadline changes from standard updates.",
+        "height": 140,
+        "width": 440,
+        "color": 6
+      },
+      "id": "ae65a693-9068-4642-a52c-7a2af7b55e3f",
+      "name": "Sticky Note - Triage",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Priority Slack Alerts\n**Top (True):** Highlights `previous_deadline → response_deadline` for shifted due dates.\n**Bottom (False):** Sends standard new/amended notices with clickable SAM.gov links.",
+        "height": 140,
+        "width": 320,
+        "color": 3
+      },
+      "id": "76bcd21b-c041-4196-8a69-4d63733b6476",
+      "name": "Sticky Note - Alerts",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        432,
+        -128
+      ]
     }
   ],
+  "pinData": {},
   "connections": {
     "Daily 8 AM Trigger": {
       "main": [
@@ -78,7 +259,36 @@
       "main": [
         [
           {
-            "node": "Send Slack Alert",
+            "node": "Keep New or Amended Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep New or Amended Only": {
+      "main": [
+        [
+          {
+            "node": "Deadline Shifted?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deadline Shifted?": {
+      "main": [
+        [
+          {
+            "node": "Send Urgent Deadline Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Standard Solicitation Alert",
             "type": "main",
             "index": 0
           }
@@ -87,5 +297,15 @@
     }
   },
   "active": false,
-  "settings": {}
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "c95500aa-30ef-48c0-9ff6-b23a027ef088",
+  "meta": {
+    "instanceId": "1a3a9358cd64c495e34b411c30d3cb162616535d6b6318ed79683151e6e93b88"
+  },
+  "nodeGroups": [],
+  "id": "vtOSzxCvSVETAIY2",
+  "tags": []
 }

@@ -1,0 +1,91 @@
+{
+  "name": "Daily SAM.gov NAICS Changelog to Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "schedule-sam",
+      "name": "Daily 8 AM Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/epsilon_knot~sam-gov-deduped-changelog/run-sync-get-dataset-items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_APIFY_API_TOKEN"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"naicsPrefix\": \"5415\",\n  \"postedSince\": \"{{ $now.minus(1, 'days').toFormat('yyyy-MM-dd') }}\",\n  \"includeFullDescription\": false,\n  \"maxResults\": 25\n}",
+        "options": {}
+      },
+      "id": "apify-sam",
+      "name": "Fetch SAM.gov Deduplicated Deltas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": \"*New/Amended SAM.gov Solicitation* ({{ $json.naics_code }})\\n*Dept:* {{ $json.department }}\\n*Type:* {{ $json.notice_type }} | *Deadline Shifted:* {{ $json.deadline_shifted }}\\n*Due:* {{ $json.original_deadline }}\\n*Delta:* {{ $json.latest_revision_delta || 'Initial posting' }}\\n*Contact:* {{ $json.contact_email || 'N/A' }}\"\n}",
+        "options": {}
+      },
+      "id": "slack-sam",
+      "name": "Send Slack Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 300]
+    }
+  ],
+  "connections": {
+    "Daily 8 AM Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch SAM.gov Deduplicated Deltas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch SAM.gov Deduplicated Deltas": {
+      "main": [
+        [
+          {
+            "node": "Send Slack Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {}
+}
